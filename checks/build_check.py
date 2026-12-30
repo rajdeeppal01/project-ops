@@ -54,9 +54,10 @@ def check_subproject(repo_dir, rel):
     label = f"{rel}: " if rel else ""
     steps = []
 
-    def step(name, cmd):
+    def step(name, cmd, blocking=True):
         ok, log = run(cmd, sub)
-        steps.append({"step": f"{label}{name}", "ok": ok, "log": "" if ok else log})
+        steps.append({"step": f"{label}{name}", "ok": ok, "blocking": blocking,
+                      "log": "" if ok else log})
         return ok
 
     pkg = sub / "package.json"
@@ -69,7 +70,8 @@ def check_subproject(repo_dir, rel):
         if "test" in scripts:
             step("test", "npm test --if-present")
         if "lint" in scripts:
-            step("lint", "npm run lint")
+            # style debt is not an outage; report it but never file an issue for it
+            step("lint", "npm run lint", blocking=False)
 
     py = sub / "pyproject.toml"
     req = sub / "requirements.txt"
@@ -120,8 +122,15 @@ def main():
             steps = [{"step": "build (custom)", "ok": ok_cmd, "log": "" if ok_cmd else cmd_log}]
         else:
             steps = detect_and_check(clone_dir)
-        report.append({"project": p["name"], "repo": p["repo"],
-                       "ok": all(s["ok"] for s in steps), "steps": steps})
+        blocking = [s for s in steps if s.get("blocking", True)]
+        report.append({
+            "project": p["name"], "repo": p["repo"],
+            "ok": all(s["ok"] for s in blocking),
+            "failed": [s["step"] for s in blocking if not s["ok"]],
+            "warnings": [s["step"] for s in steps
+                         if not s["ok"] and not s.get("blocking", True)],
+            "steps": steps,
+        })
 
     print(json.dumps(report, indent=2))
     sys.exit(0 if all(r["ok"] for r in report) else 1)

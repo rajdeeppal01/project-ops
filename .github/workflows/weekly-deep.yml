@@ -24,7 +24,12 @@ jobs:
       - name: Clone, install, build, test every project
         id: build
         continue-on-error: true
-        run: python checks/build_check.py | tee build.json
+        shell: bash
+        # pipefail is essential: without it the step inherits tee's exit 0 and a
+        # failing build_check.py reports success, so no issue is ever filed.
+        run: |
+          set -o pipefail
+          python checks/build_check.py | tee build.json
 
       - name: Open issue for failures
         if: steps.build.outcome == 'failure'
@@ -38,7 +43,7 @@ jobs:
               if not r["ok"]:
                   print(f"## {r['project']} (`{r['repo']}`)")
                   for s in r["steps"]:
-                      if not s["ok"]:
+                      if not s["ok"] and s.get("blocking", True):
                           print(f"**{s['step']}** failed:\n```\n{s['log'][-2000:]}\n```\n")
           EOF
           gh issue create --title "Weekly deep check: build/test failures $(date -u +%F)" --body-file failed_body.md
@@ -55,8 +60,11 @@ jobs:
               raise SystemExit
           for r in report:
               icon = ":white_check_mark:" if r["ok"] else ":x:"
-              failed = [s["step"] for s in r["steps"] if not s["ok"]]
-              detail = f" — failed: {', '.join(failed)}" if failed else ""
+              detail = ""
+              if r.get("failed"):
+                  detail += f" — FAILED: {', '.join(r['failed'])}"
+              if r.get("warnings"):
+                  detail += f" — :warning: {', '.join(r['warnings'])}"
               print(f"• *{r['project']}* {icon}{detail}")
           EOF
 
