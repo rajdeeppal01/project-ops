@@ -40,8 +40,10 @@ jobs:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
         run: bash checks/notify_slack.sh fail "Uptime check failed" slack_body.txt
 
-      - name: Notify Slack (all good, Mondays only)
-        if: steps.health.outcome == 'success' && github.event_name == 'schedule' && env.DOW == 'Mon'
+      # Scheduled runs stay quiet when healthy (Mondays only); a manual
+      # dispatch is an explicit status request, so it always reports.
+      - name: Notify Slack (all good)
+        if: steps.health.outcome == 'success' && (github.event_name == 'workflow_dispatch' || env.DOW == 'Mon')
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
         run: bash checks/notify_slack.sh ok "All projects up and healthy"

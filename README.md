@@ -31,6 +31,10 @@ Dependency updates themselves are handled by **Renovate** (see setup) — it ope
 
 Append an entry to `projects.yaml` — name, repo, live URLs (+ expected text). Build commands are auto-detected; add a `build:` key only to override.
 
+## Known limitation
+
+Checks run from GitHub's network only, so region-specific outages are invisible. Observed on 2026-12-30: `secureonb.vercel.app` returned 200 to Actions runners while returning 404 on a residential connection in India. If a demo "works" here but users report it broken, suspect DNS/edge routing or Vercel deployment protection rather than the app.
+
 ## Layout
 
 ```
