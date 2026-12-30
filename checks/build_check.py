@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Weekly deep check: clones every repo in projects.yaml, auto-detects the
+stack, runs install + build + tests. Prints a JSON report on stdout.
+Exit 1 if any project fails."""
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+WORK = ROOT / ".work"
+TIMEOUT = 20 * 60  # per command
+
+
+def run(cmd, cwd):
+    try:
+        r = subprocess.run(cmd, cwd=cwd, shell=isinstance(cmd, str),
+                           capture_output=True, text=True, timeout=TIMEOUT)
+        return r.returncode == 0, (r.stdout + r.stderr)[-4000:]
+    except subprocess.TimeoutExpired:
+        return False, f"TIMEOUT after {TIMEOUT}s"
+
+
+SKIP_DIRS = {"node_modules", ".venv", ".work", ".git", "__pycache__", ".next", "dist", "build"}
+
+
+def find_subprojects(repo_dir):
+    """Return list of dirs (relative to repo root, '' = root) containing a manifest."""
+    found = []
+    for path in sorted(repo_dir.rglob("*")):
+        if not path.is_dir():
+            continue
+        rel = path.relative_to(repo_dir)
+        if any(part in SKIP_DIRS for part in rel.parts) or len(rel.parts) > 3:
+            continue
+        if (path / "package.json").exists() or (path / "pyproject.toml").exists() or (path / "requirements.txt").exists():
+            found.append(str(rel) if str(rel) != "." else "")
+    # don't double-check a root manifest and its subdirs
+    return [""] if "" in found else found
+
+
+def check_subproject(repo_dir, rel):
+    sub = repo_dir / rel if rel else repo_dir
+    label = f"{rel}: " if rel else ""
+    steps = []
+
+    def step(name, cmd):
+        ok, log = run(cmd, sub)
+        steps.append({"step": f"{label}{name}", "ok": ok, "log": "" if ok else log})
+        return ok
+
+    pkg = sub / "package.json"
+    if pkg.exists():
+        pkgdata = json.loads(pkg.read_text())
+        scripts = pkgdata.get("scripts", {})
+        step("install", "npm ci" if (sub / "package-lock.json").exists() else "npm install")
+        if "build" in scripts:
+            step("build", "npm run build")
+        if "test" in scripts:
+            step("test", "npm test --if-present")
+        if "lint" in scripts:
+            step("lint", "npm run lint")
+
+    py = sub / "pyproject.toml"
+    req = sub / "requirements.txt"
+    if py.exists() or req.exists():
+        step("venv", [sys.executable, "-m", "venv", ".venv"])
+        pip = str(sub / ".venv/bin/pip")
+        if py.exists():
+            step("install", [pip, "install", "-e", ".[dev]"])
+        else:
+            step("install", [pip, "install", "-r", str(req)])
+        pytest_bin = sub / ".venv/bin/pytest"
+        if pytest_bin.exists() and (sub / "tests").exists():
+            step("test", [str(pytest_bin), "-x", "-q"])
+
+    return steps
+
+
+def detect_and_check(repo_dir):
+    subs = find_subprojects(repo_dir)
+    if not subs:
+        return [{"step": "detect", "ok": False,
+                 "log": "no package.json / pyproject.toml / requirements.txt found"}]
+    steps = []
+    for rel in subs:
+        steps.extend(check_subproject(repo_dir, rel))
+    return steps
+
+
+def main():
+    projects = yaml.safe_load((ROOT / "projects.yaml").read_text())["projects"]
+    if WORK.exists():
+        shutil.rmtree(WORK)
+    WORK.mkdir()
+
+    report = []
+    for p in projects:
+        owner, name = p["repo"].split("/")
+        clone_dir = WORK / name
+        ok, log = run(["git", "clone", "--depth", "1",
+                       f"https://github.com/{p['repo']}.git", str(clone_dir)], WORK)
+        if not ok:
+            report.append({"project": p["name"], "repo": p["repo"], "ok": False,
+                           "steps": [{"step": "clone", "ok": False, "log": log}]})
+            continue
+        override = p.get("build")
+        if override:
+            ok_cmd, cmd_log = run(override, clone_dir)
+            steps = [{"step": "build (custom)", "ok": ok_cmd, "log": "" if ok_cmd else cmd_log}]
+        else:
+            steps = detect_and_check(clone_dir)
+        report.append({"project": p["name"], "repo": p["repo"],
+                       "ok": all(s["ok"] for s in steps), "steps": steps})
+
+    print(json.dumps(report, indent=2))
+    sys.exit(0 if all(r["ok"] for r in report) else 1)
+
+
+if __name__ == "__main__":
+    main()

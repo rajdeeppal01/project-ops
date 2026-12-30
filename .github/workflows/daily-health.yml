@@ -1,0 +1,47 @@
+name: daily-health
+
+on:
+  schedule:
+    - cron: "30 3 * * *" # 09:00 IST
+  workflow_dispatch:
+
+jobs:
+  uptime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r checks/requirements.txt
+
+      # fromUnixTime() returns a string, so day-of-week must come from `date`
+      - name: Record UTC day of week
+        run: echo "DOW=$(date -u +%a)" >> "$GITHUB_ENV"
+
+      - name: Check all project URLs
+        id: health
+        continue-on-error: true
+        run: python checks/health_check.py | tee health.json
+
+      - name: Build Slack message on failure
+        if: steps.health.outcome == 'failure'
+        run: |
+          python - <<'EOF' > slack_body.txt
+          import json
+          for r in json.load(open("health.json")):
+              if not r["ok"]:
+                  print(f"• *{r['project']}* :x: <{r['url']}> — {r['error']}")
+          EOF
+
+      - name: Notify Slack (failure)
+        if: steps.health.outcome == 'failure'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: bash checks/notify_slack.sh fail "Uptime check failed" slack_body.txt
+
+      - name: Notify Slack (all good, Mondays only)
+        if: steps.health.outcome == 'success' && github.event_name == 'schedule' && env.DOW == 'Mon'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: bash checks/notify_slack.sh ok "All projects up and healthy"

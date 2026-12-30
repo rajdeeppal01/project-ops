@@ -1,0 +1,86 @@
+name: weekly-deep
+
+on:
+  schedule:
+    - cron: "0 5 * * 0" # Sunday 10:30 IST
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: pip install -r checks/requirements.txt
+
+      - name: Clone, install, build, test every project
+        id: build
+        continue-on-error: true
+        run: python checks/build_check.py | tee build.json
+
+      - name: Open issue for failures
+        if: steps.build.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'EOF' > failed_body.md
+          import json
+          print("Weekly deep check found failing builds:\n")
+          for r in json.load(open("build.json")):
+              if not r["ok"]:
+                  print(f"## {r['project']} (`{r['repo']}`)")
+                  for s in r["steps"]:
+                      if not s["ok"]:
+                          print(f"**{s['step']}** failed:\n```\n{s['log'][-2000:]}\n```\n")
+          EOF
+          gh issue create --title "Weekly deep check: build/test failures $(date -u +%F)" --body-file failed_body.md
+
+      - name: Build Slack message
+        run: |
+          python - <<'EOF' > slack_build.txt
+          import json, os
+          try:
+              report = json.load(open("build.json"))
+          except Exception as e:
+              print(f"• :rotating_light: build_check.py produced no readable report ({type(e).__name__})")
+              print(f"  See the run log: {os.environ.get('GITHUB_SERVER_URL','')}/{os.environ.get('GITHUB_REPOSITORY','')}/actions")
+              raise SystemExit
+          for r in report:
+              icon = ":white_check_mark:" if r["ok"] else ":x:"
+              failed = [s["step"] for s in r["steps"] if not s["ok"]]
+              detail = f" — failed: {', '.join(failed)}" if failed else ""
+              print(f"• *{r['project']}* {icon}{detail}")
+          EOF
+
+      - name: Notify Slack (build results)
+        if: always()
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          status=ok; [[ "${{ steps.build.outcome }}" == "failure" ]] && status=fail
+          bash checks/notify_slack.sh "$status" "Weekly build/test check" slack_build.txt
+
+  digest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r checks/requirements.txt
+
+      - name: Collect repo activity digest
+        run: python checks/digest.py > digest.txt
+
+      - name: Post digest to Slack
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: bash checks/notify_slack.sh ok "Weekly digest" digest.txt

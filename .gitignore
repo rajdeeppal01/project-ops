@@ -1,0 +1,10 @@
+.work/
+.venv/
+__pycache__/
+*.json.bak
+slack_body.txt
+slack_build.txt
+digest.txt
+failed_body.md
+health.json
+build.json

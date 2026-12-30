@@ -1,0 +1,31 @@
+# Registry of projects the ops bot maintains.
+# Add a new entry here and every workflow picks it up automatically.
+#
+# fields:
+#   name        - display name used in Slack messages
+#   repo        - owner/name on GitHub (used for cloning + PR links)
+#   urls        - live endpoints to check daily; `expect` is a substring that
+#                 must appear in the response body (catches Vercel/Heroku error pages)
+#   build       - optional override; omit to auto-detect from package.json / pyproject.toml / requirements.txt
+
+projects:
+  - name: TrackrAI
+    repo: rajdeeppal01/trackrai
+    urls:
+      - url: https://trackrai.in
+        expect: Trackr
+  - name: Q
+    repo: rajdeeppal01/q
+    urls:
+      - url: https://q-vert-eight.vercel.app
+        expect: ""
+  - name: SecureOnboard
+    repo: rajdeeppal01/secureonboard
+    urls:
+      - url: https://secureonb.vercel.app
+        expect: ""
+  - name: Visualize
+    repo: rajdeeppal01/visualize
+    urls:
+      - url: https://visualize-steel-eta.vercel.app
+        expect: ""
