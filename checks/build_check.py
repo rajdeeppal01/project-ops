@@ -3,6 +3,7 @@
 stack, runs install + build + tests. Prints a JSON report on stdout.
 Exit 1 if any project fails."""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -25,20 +26,26 @@ def run(cmd, cwd):
 
 
 SKIP_DIRS = {"node_modules", ".venv", ".work", ".git", "__pycache__", ".next", "dist", "build"}
+MANIFESTS = {"package.json", "pyproject.toml", "requirements.txt"}
 
 
 def find_subprojects(repo_dir):
-    """Return list of dirs (relative to repo root, '' = root) containing a manifest."""
+    """Dirs containing a manifest, relative to repo root ('' = root).
+
+    os.walk visits the root itself (rglob('*') does not) and lets us prune
+    heavy dirs before descending into them.
+    """
     found = []
-    for path in sorted(repo_dir.rglob("*")):
-        if not path.is_dir():
+    for cur, dirs, files in os.walk(repo_dir):
+        rel = os.path.relpath(cur, repo_dir)
+        depth = 0 if rel == "." else rel.count(os.sep) + 1
+        if depth > 3:
+            dirs[:] = []
             continue
-        rel = path.relative_to(repo_dir)
-        if any(part in SKIP_DIRS for part in rel.parts) or len(rel.parts) > 3:
-            continue
-        if (path / "package.json").exists() or (path / "pyproject.toml").exists() or (path / "requirements.txt").exists():
-            found.append(str(rel) if str(rel) != "." else "")
-    # don't double-check a root manifest and its subdirs
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        if MANIFESTS & set(files):
+            found.append("" if rel == "." else rel.replace(os.sep, "/"))
+    # a root manifest means a normal single-package repo; don't also scan subdirs
     return [""] if "" in found else found
 
 
