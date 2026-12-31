@@ -9,9 +9,31 @@ Command comes from the CMD env var: 'full' or 'quick'.
 """
 import json
 import os
+import re
 
 CMD = os.environ.get("CMD", "quick")
 TITLE = "Full recheck" if CMD == "full" else "Status check"
+
+# digest.py emits Slack mrkdwn; the issue reply needs GitHub markdown instead.
+EMOJI = {
+    "white_check_mark": "✅", "x": "❌", "warning": "⚠️", "eyes": "👀",
+    "zzz": "💤", "rotating_light": "🚨",
+}
+
+
+def to_markdown(text):
+    text = re.sub(r"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)", r"**\1**", text, flags=re.S)
+    text = re.sub(r":([a-z_]+):", lambda m: EMOJI.get(m.group(1), m.group(0)), text)
+    # GitHub collapses single newlines, so bullets must become real list items
+    out = []
+    for line in text.split("\n"):
+        if line.startswith("• "):
+            out.append("- " + line[2:])
+        elif line.startswith("    - "):
+            out.append("  - " + line[6:])
+        else:
+            out.append(line)
+    return "\n".join(out)
 
 
 def load(path, default):
@@ -59,7 +81,7 @@ def main():
     if CMD == "quick" and os.path.exists("digest.txt"):
         txt = open("digest.txt", encoding="utf-8").read().strip()
         if txt:
-            gh.append("\n**Activity**\n```\n" + txt + "\n```")
+            gh.append("\n**Activity**\n" + to_markdown(txt))
             sl.append(txt)
 
     with open("issue_body.md", "w", encoding="utf-8") as f:
