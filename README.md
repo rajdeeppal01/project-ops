@@ -8,8 +8,20 @@ Autonomous maintenance bot for rajdeeppal01's projects (TrackrAI, Q, SecureOnboa
 |---|---|---|
 | `daily-health` | 09:00 IST daily | Hits every live URL, verifies page content (not just HTTP 200). Alerts only on failure; "all healthy" ping on Mondays. |
 | `weekly-deep` | Sunday 10:30 IST | Clones each repo, auto-detects stack (npm / python), runs install + build + test + lint. Failures → GitHub issue with logs + a chat alert. Then posts a digest: open dep-update PRs, open issues, days since last commit. |
+| `on-command` | on issue comment | Runs checks on demand when you comment `recheck` or `status` — see below. |
 
 Dependency updates themselves are handled by **Renovate** (see setup) — it opens PRs on each project repo; policy is *propose, human merges*.
+
+## On-demand commands
+
+Discord is output-only — an incoming webhook cannot read replies. To trigger a check, comment on **any issue in this repo**:
+
+| Comment | Does |
+|---|---|
+| `recheck` | Uptime + full clone/install/build/test. Posts results to the issue and Discord. |
+| `status` | Uptime + activity digest (PRs, issues, staleness). Faster, no builds. |
+
+The comment gets a 👀 reaction as acknowledgement, then the results land as an issue reply and a Discord message. Only `OWNER`/`MEMBER`/`COLLABORATOR` comments are honoured, since this is a public repo and anyone can comment.
 
 ## One-time setup
 
@@ -49,5 +61,6 @@ projects.yaml            project registry (edit this)
 checks/health_check.py   daily uptime + content checks
 checks/build_check.py    weekly clone/install/build/test
 checks/digest.py         weekly activity digest (PRs, issues, staleness)
+checks/compose_report.py formats on-demand results for GitHub + Discord
 checks/notify.py         Discord/Slack webhook poster (auto-detects platform)
 ```

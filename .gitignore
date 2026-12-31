@@ -3,6 +3,7 @@
 __pycache__/
 *.json.bak
 notify_body.txt
+issue_body.md
 digest.txt
 failed_body.md
 health.json
