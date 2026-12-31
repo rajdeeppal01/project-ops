@@ -22,28 +22,33 @@ jobs:
       - name: Check all project URLs
         id: health
         continue-on-error: true
-        run: python checks/health_check.py | tee health.json
+        shell: bash
+        # pipefail is essential: without it the step inherits tee's exit 0, so a
+        # real outage would be reported by the "all good" branch below.
+        run: |
+          set -o pipefail
+          python checks/health_check.py | tee health.json
 
-      - name: Build Slack message on failure
+      - name: Build failure message
         if: steps.health.outcome == 'failure'
         run: |
-          python - <<'EOF' > slack_body.txt
+          python - <<'EOF' > notify_body.txt
           import json
           for r in json.load(open("health.json")):
               if not r["ok"]:
                   print(f"• *{r['project']}* :x: <{r['url']}> — {r['error']}")
           EOF
 
-      - name: Notify Slack (failure)
+      - name: Notify (failure)
         if: steps.health.outcome == 'failure'
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-        run: bash checks/notify_slack.sh fail "Uptime check failed" slack_body.txt
+          NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
+        run: python checks/notify.py fail "Uptime check failed" notify_body.txt
 
       # Scheduled runs stay quiet when healthy (Mondays only); a manual
       # dispatch is an explicit status request, so it always reports.
-      - name: Notify Slack (all good)
+      - name: Notify (all good)
         if: steps.health.outcome == 'success' && (github.event_name == 'workflow_dispatch' || env.DOW == 'Mon')
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-        run: bash checks/notify_slack.sh ok "All projects up and healthy"
+          NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
+        run: python checks/notify.py ok "All projects up and healthy"

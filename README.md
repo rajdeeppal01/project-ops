@@ -1,13 +1,13 @@
 # project-ops
 
-Autonomous maintenance bot for rajdeeppal01's projects (TrackrAI, Q, SecureOnboard, Visualize). Runs entirely on GitHub Actions — no local machine, no paid services. Reports to Slack.
+Autonomous maintenance bot for rajdeeppal01's projects (TrackrAI, Q, SecureOnboard, Visualize). Runs entirely on GitHub Actions — no local machine, no paid services. Reports to Discord or Slack.
 
 ## What it does
 
 | Workflow | Schedule | Job |
 |---|---|---|
-| `daily-health` | 09:00 IST daily | Hits every live URL, verifies page content (not just HTTP 200). Slack alert only on failure; "all healthy" ping on Mondays. |
-| `weekly-deep` | Sunday 10:30 IST | Clones each repo, auto-detects stack (npm / python), runs install + build + test + lint. Failures → GitHub issue with logs + Slack. Then posts a digest: open dep-update PRs, open issues, days since last commit. |
+| `daily-health` | 09:00 IST daily | Hits every live URL, verifies page content (not just HTTP 200). Alerts only on failure; "all healthy" ping on Mondays. |
+| `weekly-deep` | Sunday 10:30 IST | Clones each repo, auto-detects stack (npm / python), runs install + build + test + lint. Failures → GitHub issue with logs + a chat alert. Then posts a digest: open dep-update PRs, open issues, days since last commit. |
 
 Dependency updates themselves are handled by **Renovate** (see setup) — it opens PRs on each project repo; policy is *propose, human merges*.
 
@@ -15,17 +15,24 @@ Dependency updates themselves are handled by **Renovate** (see setup) — it ope
 
 1. **Create this repo** under `rajdeeppal01/project-ops` and push these files.
 
-2. **Slack webhook** (free tier is enough):
-   - In your Slack workspace: *Apps → Incoming Webhooks → Add to Slack*, pick a channel (e.g. `#project-ops`).
-   - Copy the webhook URL.
-   - In this repo: *Settings → Secrets and variables → Actions → New repository secret*:
-     - Name: `SLACK_WEBHOOK_URL`, Value: the webhook URL.
+2. **Notification webhook** — Discord or Slack, whichever you prefer. `checks/notify.py` detects the platform from the URL, so switching later means changing only this secret.
+
+   **Discord** (simplest):
+   - In your server: *Server Settings → Integrations → Webhooks → New Webhook*.
+   - Pick the channel, click *Copy Webhook URL*.
+
+   **Slack** (free tier is enough):
+   - On https://api.slack.com/apps → *Create New App → From scratch*.
+   - *Incoming Webhooks* → toggle On → *Add New Webhook to Workspace* → pick a channel → copy the `hooks.slack.com/services/...` URL.
+
+   Then in this repo: *Settings → Secrets and variables → Actions → New repository secret*:
+   - Name: `NOTIFY_WEBHOOK_URL`, Value: the webhook URL.
 
 3. **Renovate** (dependency-update PRs on each project repo):
    - Install the [Renovate GitHub App](https://github.com/apps/renovate) on `trackrai`, `Q`, `secureonboard`, `visualize` (or "All repositories").
-   - Done — it opens grouped dep PRs automatically within a day.
+   - Merge the "chore: Configure Renovate" PR it opens on each repo — until then it files no dependency updates.
 
-4. **First run**: *Actions → daily-health → Run workflow* to verify Slack messages arrive.
+4. **First run**: *Actions → daily-health → Run workflow* to verify a message arrives.
 
 ## Adding a project
 
@@ -42,5 +49,5 @@ projects.yaml            project registry (edit this)
 checks/health_check.py   daily uptime + content checks
 checks/build_check.py    weekly clone/install/build/test
 checks/digest.py         weekly activity digest (PRs, issues, staleness)
-checks/notify_slack.sh   Slack webhook poster
+checks/notify.py         Discord/Slack webhook poster (auto-detects platform)
 ```

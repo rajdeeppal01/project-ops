@@ -48,9 +48,10 @@ jobs:
           EOF
           gh issue create --title "Weekly deep check: build/test failures $(date -u +%F)" --body-file failed_body.md
 
-      - name: Build Slack message
+      - name: Build result message
+        if: always()
         run: |
-          python - <<'EOF' > slack_build.txt
+          python - <<'EOF' > notify_body.txt
           import json, os
           try:
               report = json.load(open("build.json"))
@@ -68,13 +69,13 @@ jobs:
               print(f"• *{r['project']}* {icon}{detail}")
           EOF
 
-      - name: Notify Slack (build results)
+      - name: Notify (build results)
         if: always()
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
         run: |
           status=ok; [[ "${{ steps.build.outcome }}" == "failure" ]] && status=fail
-          bash checks/notify_slack.sh "$status" "Weekly build/test check" slack_build.txt
+          python checks/notify.py "$status" "Weekly build/test check" notify_body.txt
 
   digest:
     runs-on: ubuntu-latest
@@ -86,9 +87,11 @@ jobs:
       - run: pip install -r checks/requirements.txt
 
       - name: Collect repo activity digest
+        continue-on-error: true
         run: python checks/digest.py > digest.txt
 
-      - name: Post digest to Slack
+      - name: Post digest
+        if: always()
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-        run: bash checks/notify_slack.sh ok "Weekly digest" digest.txt
+          NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
+        run: python checks/notify.py ok "Weekly digest" digest.txt
