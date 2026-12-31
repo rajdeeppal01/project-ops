@@ -19,7 +19,7 @@ jobs:
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Comment text reaches the shell only through an env var. Interpolating
       # ${{ github.event.comment.body }} into `run:` would let a comment
@@ -38,11 +38,11 @@ jobs:
           echo "cmd=$cmd" >> "$GITHUB_OUTPUT"
           if [[ -n "$cmd" ]]; then echo "command detected: $cmd"; else echo "no command; ignoring"; fi
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: steps.cmd.outputs.cmd != ''
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.cmd.outputs.cmd == 'full'
         with:
           node-version: "20"
