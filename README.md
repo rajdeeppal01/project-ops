@@ -7,10 +7,12 @@ Autonomous maintenance bot for rajdeeppal01's projects (TrackrAI, Q, SecureOnboa
 | Workflow | Schedule | Job |
 |---|---|---|
 | `daily-health` | 09:00 IST daily | Hits every live URL, verifies page content (not just HTTP 200). Alerts only on failure; "all healthy" ping on Mondays. |
-| `weekly-deep` | Sunday 10:30 IST | Clones each repo, auto-detects stack (npm / python), runs install + build + test + lint. Failures → GitHub issue with logs + a chat alert. Then posts a digest: open dep-update PRs, open issues, days since last commit. |
+| `weekly-deep` | Sunday 10:30 IST | Clones each repo, auto-detects stack (npm / python), runs install + build + test + lint. Failures are tracked on a single `ops:build-failure` issue — the first failure opens it, later runs append dated comments, and it closes itself once everything builds again. Also alerts chat, then posts a digest: open dep-update PRs, open issues, days since last commit. |
 | `on-command` | on issue comment | Runs checks on demand when you comment `recheck` or `status` — see below. |
 
 Dependency updates themselves are handled by **Renovate** (see setup) — it opens PRs on each project repo; policy is *propose, human merges*.
+
+Lint is reported but never treated as a failure: style debt is not an outage, and re-filing it every week would train you to ignore the bot.
 
 ## On-demand commands
 
@@ -52,7 +54,9 @@ Append an entry to `projects.yaml` — name, repo, live URLs (+ expected text). 
 
 ## Known limitation
 
-Checks run from GitHub's network only, so region-specific outages are invisible. Observed on 2026-12-30: `secureonb.vercel.app` returned 200 to Actions runners while returning 404 on a residential connection in India. If a demo "works" here but users report it broken, suspect DNS/edge routing or Vercel deployment protection rather than the app.
+Checks run from GitHub's network only, so region-specific outages are invisible.
+
+Auth-gated pages need care. `health_check.py` probes with browser-like headers and a cookie jar, because Clerk's `auth.protect()` returns **404 by design** for a request that doesn't look like a page load — a plain `urllib` call reports a perfectly healthy protected route as down. This produced a false SecureOnboard outage on 2026-12-30. If a protected URL starts failing here but works in a browser, compare `curl -sS -H 'Sec-Fetch-Dest: document' -c jar -b jar -L <url>` against a bare request before assuming the app broke.
 
 ## Layout
 
