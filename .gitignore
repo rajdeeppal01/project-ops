@@ -6,5 +6,7 @@ notify_body.txt
 issue_body.md
 digest.txt
 failed_body.md
+failure.md
+comment.md
 health.json
 build.json

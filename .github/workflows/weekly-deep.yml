@@ -31,14 +31,25 @@ jobs:
           set -o pipefail
           python checks/build_check.py | tee build.json
 
-      - name: Open issue for failures
-        if: steps.build.outcome == 'failure'
+      # One tracking issue per sustained failure, not one per week: the label
+      # makes it findable across runs, and dated comments accumulate on it.
+      - name: Track failures on a single issue
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
+          LABEL: ops:build-failure
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
         run: |
-          python - <<'EOF' > failed_body.md
+          set -euo pipefail
+          gh label create "$LABEL" --color D93F0B \
+            --description "Sustained build/test failure found by weekly-deep" \
+            >/dev/null 2>&1 || true
+          existing=$(gh issue list --label "$LABEL" --state open \
+            --json number --jq '.[0].number // empty')
+
+          if [[ "$BUILD_OUTCOME" == "failure" ]]; then
+            python - <<'EOF' > failure.md
           import json
-          print("Weekly deep check found failing builds:\n")
           for r in json.load(open("build.json")):
               if not r["ok"]:
                   print(f"## {r['project']} (`{r['repo']}`)")
@@ -46,7 +57,23 @@ jobs:
                       if not s["ok"] and s.get("blocking", True):
                           print(f"**{s['step']}** failed:\n```\n{s['log'][-2000:]}\n```\n")
           EOF
-          gh issue create --title "Weekly deep check: build/test failures $(date -u +%F)" --body-file failed_body.md
+            if [[ -n "$existing" ]]; then
+              { echo "Still failing as of $(date -u +%F):"; echo; cat failure.md; } > comment.md
+              gh issue comment "$existing" --body-file comment.md
+            else
+              { echo "Opened $(date -u +%F). Each weekly run appends a dated update;" \
+                echo "this issue closes itself when every project builds again."; echo; \
+                cat failure.md; } > failed_body.md
+              gh issue create --label "$LABEL" \
+                --title "Build/test failures" --body-file failed_body.md
+            fi
+          elif [[ "$BUILD_OUTCOME" == "success" && -n "$existing" ]]; then
+            # Guarded on == 'success': a skipped or cancelled build step proves
+            # nothing, and must not silently close a real failure.
+            gh issue comment "$existing" \
+              --body "All projects build cleanly as of $(date -u +%F). Closing."
+            gh issue close "$existing" --reason completed
+          fi
 
       - name: Build result message
         if: always()
